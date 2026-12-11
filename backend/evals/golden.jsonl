@@ -1,0 +1,12 @@
+{"question": "How much does the Team plan cost per month?", "expect": "Team plan costs 99 US dollars per month"}
+{"question": "What discount do I get with annual billing?", "expect": "20 percent discount"}
+{"question": "Can I get a refund on a monthly plan after three weeks?", "expect": "After 14 days, monthly plans are not refunded"}
+{"question": "How long do refunds take to reach my card?", "expect": "5 to 10 business days"}
+{"question": "What happens after the third failed payment?", "expect": "read-only mode"}
+{"question": "Which encryption is used for data at rest?", "expect": "AES-256"}
+{"question": "Which regions can new workspaces store data in?", "expect": "Frankfurt"}
+{"question": "Who is allowed to delete a workspace?", "expect": "Only Owners can delete a workspace"}
+{"question": "How often are databases backed up?", "expect": "backed up every 6 hours"}
+{"question": "How quickly must on-call acknowledge a SEV1 page?", "expect": "within 5 minutes"}
+{"question": "Should the incident commander debug the problem?", "expect": "should not debug the problem directly"}
+{"question": "When is the post-incident review due?", "expect": "within 5 business days"}
