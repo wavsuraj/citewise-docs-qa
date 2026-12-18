@@ -1,6 +1,24 @@
 # GroundedRAG
 
+[![CI](https://github.com/wavsuraj/citewise-docs-qa/actions/workflows/ci.yml/badge.svg)](https://github.com/wavsuraj/citewise-docs-qa/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.12-blue)
+![FastAPI](https://img.shields.io/badge/FastAPI-backend-009688)
+![PostgreSQL + pgvector](https://img.shields.io/badge/PostgreSQL-pgvector-336791)
+![React + TypeScript](https://img.shields.io/badge/React-TypeScript-61DAFB)
+
 A multi-tenant document assistant. Each customer (tenant) uploads their own documents and asks questions; answers stream back with numbered citations to the exact source passages. An evaluation harness measures retrieval quality, faithfulness, latency and cost, and runs on every push.
+
+**Stack:** Python · FastAPI · PostgreSQL + pgvector · React + TypeScript · Docker · GitHub Actions · OpenAI / Anthropic
+
+### Results at a glance
+
+Offline baseline (12 golden questions × 3 runs, gated in CI):
+
+| Hit rate@3 | Hit rate@1 | MRR | Expected fact in answer | Faithfulness |
+| --- | --- | --- | --- | --- |
+| 100% | 75% | 0.85 | 67% | 100% |
+
+CI fails the build if retrieval hit rate drops below 70%, so prompt, chunking and model changes can't silently regress quality. See [Tests and evaluation](#tests-and-evaluation).
 
 ![Screenshot](docs/screenshot.png)
 
