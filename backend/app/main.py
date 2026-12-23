@@ -1,6 +1,7 @@
 """GroundedRAG API: multi-tenant document question answering with citations, streaming and cost logging."""
 from __future__ import annotations
 
+import hmac
 import io
 import json
 import time
@@ -83,7 +84,7 @@ def health():
 
 @app.post("/admin/tenants", status_code=201)
 def create_tenant(body: TenantIn, x_admin_token: str = Header(...), conn=Depends(get_conn)):
-    if x_admin_token != settings.admin_token:
+    if not hmac.compare_digest(x_admin_token.encode(), settings.admin_token.encode()):  # constant-time compare
         raise HTTPException(status_code=403, detail="Forbidden")
     tid, key = db.create_tenant(conn, body.name)
     return {"tenant_id": tid, "api_key": key, "note": "Store the key now; it is not shown again."}
