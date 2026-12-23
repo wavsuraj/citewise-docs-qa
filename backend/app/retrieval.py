@@ -23,6 +23,25 @@ def rrf(rankings: list[list[int]], k: int = 60) -> dict[int, float]:
     return scores
 
 
+def full_text_ids(conn, tenant_id: str, query: str, limit: int) -> list[int]:
+    """Chunk ids that match any word of the query, best match first."""
+    return [
+        r["id"]
+        for r in conn.execute(
+            # websearch_to_tsquery ANDs every word, so a natural question rarely matches one chunk.
+            # Match any word and let ts_rank_cd order the results. Queries with an exclusion (-word)
+            # stay strict, because "OR NOT word" would match almost everything.
+            """WITH strict AS (SELECT websearch_to_tsquery('english', %s)::text AS t),
+                    q AS (SELECT (CASE WHEN t LIKE '%%!%%' THEN t ELSE replace(t, ' & ', ' | ') END)::tsquery AS query
+                          FROM strict)
+               SELECT id FROM chunks, q
+               WHERE tenant_id = %s AND tsv @@ q.query
+               ORDER BY ts_rank_cd(tsv, q.query) DESC LIMIT %s""",
+            (query, tenant_id, limit),
+        ).fetchall()
+    ]
+
+
 def retrieve(conn, tenant_id: str, query: str, query_vec: list[float], top_k: int = 5, pool: int = 20) -> list[Hit]:
     import numpy as np
 
@@ -34,15 +53,7 @@ def retrieve(conn, tenant_id: str, query: str, query_vec: list[float], top_k: in
             (tenant_id, vec, pool),
         ).fetchall()
     ]
-    text_ids = [
-        r["id"]
-        for r in conn.execute(
-            """SELECT id FROM chunks, websearch_to_tsquery('english', %s) q
-               WHERE tenant_id = %s AND tsv @@ q
-               ORDER BY ts_rank_cd(tsv, q) DESC LIMIT %s""",
-            (query, tenant_id, pool),
-        ).fetchall()
-    ]
+    text_ids = full_text_ids(conn, tenant_id, query, pool)
     scores = rrf([vector_ids, text_ids])
     best = sorted(scores, key=scores.get, reverse=True)[:top_k]
     if not best:
