@@ -54,8 +54,9 @@ def get_conn():
         yield conn
 
 
-def get_tenant(x_api_key: str = Header(...), conn=Depends(get_conn)) -> dict:
-    tenant = db.tenant_for_key(conn, x_api_key)
+def get_tenant(x_api_key: str = Header(...)) -> dict:
+    with pool.connection() as conn:                   # released before the stream starts
+        tenant = db.tenant_for_key(conn, x_api_key)
     if not tenant:
         raise HTTPException(status_code=401, detail="Invalid API key")
     return {"id": str(tenant["id"]), "name": tenant["name"]}
@@ -134,12 +135,14 @@ def usage(tenant=Depends(get_tenant), conn=Depends(get_conn)):
     return db.usage_summary(conn, tenant["id"])
 
 
-def answer_events(conn, tenant_id: str, question: str, top_k: int | None) -> Iterator[tuple[str, dict]]:
-    """Yield (event, data) pairs: one 'sources', many 'token', one 'done'."""
+def answer_events(tenant_id: str, question: str, top_k: int | None) -> Iterator[tuple[str, dict]]:
+    """Yield (event, data) pairs: one 'sources', many 'token', one 'done'. Holds no connection while generating."""
     t0 = time.perf_counter()
     usage = Usage()
-    qvec = embedder.embed([question])[0]
-    hits = retrieve(conn, tenant_id, question, qvec, top_k or settings.top_k)
+    qvec = embedder.embed([question])[0]              # network call: no connection held
+    with pool.connection() as conn:                   # borrow, read, give back
+        hits = retrieve(conn, tenant_id, question, qvec, top_k or settings.top_k)
+        log_id = db.start_query(conn, tenant_id, question, [h.id for h in hits], chat.model)
     yield "sources", {"sources": [
         {"n": i, "chunk_id": h.id, "document_id": h.document_id, "title": h.title, "heading": h.heading,
          "snippet": h.content[:300], "score": h.score}
@@ -151,20 +154,19 @@ def answer_events(conn, tenant_id: str, question: str, top_k: int | None) -> Ite
             parts.append(tok)
             yield "token", {"text": tok}
     else:
-        msg = "I don't know based on the provided documents."
-        parts.append(msg)
-        yield "token", {"text": msg}
+        parts.append("I don't know based on the provided documents.")
+        yield "token", {"text": parts[0]}
     latency = int((time.perf_counter() - t0) * 1000)
     cost = cost_usd(chat.model, usage.tokens_in, usage.tokens_out)
-    db.log_query(conn, tenant_id, question=question, answer="".join(parts), chunk_ids=[h.id for h in hits],
-                 model=chat.model, tokens_in=usage.tokens_in, tokens_out=usage.tokens_out, cost_usd=cost, latency_ms=latency)
+    with pool.connection() as conn:                   # borrow again, only to save the result
+        db.finish_query(conn, log_id, "".join(parts), usage.tokens_in, usage.tokens_out, cost, latency)
     yield "done", {"latency_ms": latency, "tokens_in": usage.tokens_in, "tokens_out": usage.tokens_out, "cost_usd": round(cost, 6)}
 
 
 @app.post("/ask")
-def ask(body: AskIn, tenant=Depends(get_tenant), conn=Depends(get_conn)):
+def ask(body: AskIn, tenant=Depends(get_tenant)):
     out: dict = {"answer": ""}
-    for event, data in answer_events(conn, tenant["id"], body.question, body.top_k):
+    for event, data in answer_events(tenant["id"], body.question, body.top_k):
         if event == "token":
             out["answer"] += data["text"]
         elif event == "sources":
@@ -177,8 +179,7 @@ def ask(body: AskIn, tenant=Depends(get_tenant), conn=Depends(get_conn)):
 @app.post("/ask/stream")
 def ask_stream(body: AskIn, tenant=Depends(get_tenant)):
     def gen():
-        with pool.connection() as conn:  # own connection: the response outlives the request scope
-            for event, data in answer_events(conn, tenant["id"], body.question, body.top_k):
-                yield f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
+        for event, data in answer_events(tenant["id"], body.question, body.top_k):
+            yield f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
     return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})

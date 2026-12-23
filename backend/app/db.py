@@ -104,14 +104,6 @@ def delete_document(conn, tenant_id: str, doc_id: str) -> bool:
     return cur.rowcount > 0
 
 
-def log_query(conn, tenant_id: str, **f) -> None:
-    conn.execute(
-        """INSERT INTO query_logs (tenant_id, question, answer, chunk_ids, model, tokens_in, tokens_out, cost_usd, latency_ms)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-        (tenant_id, f["question"], f["answer"], f["chunk_ids"], f["model"], f["tokens_in"], f["tokens_out"], f["cost_usd"], f["latency_ms"]),
-    )
-
-
 def usage_summary(conn, tenant_id: str) -> dict:
     return conn.execute(
         """SELECT count(*) AS queries, coalesce(sum(cost_usd),0)::float AS cost_usd,
@@ -120,3 +112,18 @@ def usage_summary(conn, tenant_id: str) -> dict:
            FROM query_logs WHERE tenant_id = %s""",
         (tenant_id,),
     ).fetchone()
+
+
+def start_query(conn, tenant_id: str, question: str, chunk_ids: list[int], model: str) -> int:
+    """Log before generating. A row with no latency is a query the user abandoned."""
+    return conn.execute(
+        "INSERT INTO query_logs (tenant_id, question, chunk_ids, model) VALUES (%s,%s,%s,%s) RETURNING id",
+        (tenant_id, question, chunk_ids, model),
+    ).fetchone()["id"]
+
+
+def finish_query(conn, log_id: int, answer: str, tokens_in: int, tokens_out: int, cost: float, latency_ms: int) -> None:
+    conn.execute(
+        "UPDATE query_logs SET answer=%s, tokens_in=%s, tokens_out=%s, cost_usd=%s, latency_ms=%s WHERE id=%s",
+        (answer, tokens_in, tokens_out, cost, latency_ms, log_id),
+    )

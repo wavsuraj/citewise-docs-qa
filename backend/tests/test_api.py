@@ -55,3 +55,30 @@ def test_upload_text_file(client, make_tenant):
     r = client.post("/documents/upload", files={"file": ("notes.md", DOC.encode(), "text/markdown")}, headers=h)
     assert r.status_code == 201
     assert client.get("/documents", headers=h).json()[0]["title"] == "notes.md"
+
+
+def test_full_text_search_matches_natural_questions(client, make_tenant):
+    from app import main
+    from app.retrieval import full_text_ids
+
+    h = make_tenant("fts")
+    client.post("/documents", json={"title": "Runbook", "text": "Acknowledge a SEV1 page within 5 minutes."}, headers=h)
+    with main.pool.connection() as conn:
+        tenant = str(main.db.tenant_for_key(conn, h["X-API-Key"])["id"])
+        assert full_text_ids(conn, tenant, "How quickly must on-call respond to a SEV1 incident?", 20)
+        assert full_text_ids(conn, tenant, "page -SEV1", 20) == []  # exclusions still work
+
+
+def test_answer_holds_no_connection_while_streaming_and_is_logged_first(client, make_tenant):
+    from app import main
+
+    h = make_tenant("stream")
+    client.post("/documents", json={"title": "Policy", "text": DOC}, headers=h)
+    with main.pool.connection() as conn:
+        tenant = str(main.db.tenant_for_key(conn, h["X-API-Key"])["id"])
+    events = main.answer_events(tenant, "How long is the refund window?", None)
+    assert next(events)[0] == "sources" and next(events)[0] == "token"
+    stats = main.pool.get_stats()
+    assert stats["pool_available"] == stats["pool_size"]  # everything is back in the pool mid-answer
+    events.close()  # the user closes the tab
+    assert client.get("/usage", headers=h).json()["queries"] == 1

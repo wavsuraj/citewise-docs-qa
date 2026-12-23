@@ -16,7 +16,7 @@ Offline baseline (12 golden questions × 3 runs, gated in CI):
 
 | Hit rate@3 | Hit rate@1 | MRR | Expected fact in answer | Faithfulness |
 | --- | --- | --- | --- | --- |
-| 100% | 75% | 0.85 | 67% | 100% |
+| 100% | 75% | 0.88 | 67% | 100% |
 
 CI fails the build if retrieval hit rate drops below 70%, so prompt, chunking and model changes can't silently regress quality. See [Tests and evaluation](#tests-and-evaluation).
 
@@ -75,7 +75,7 @@ Without Docker: run PostgreSQL 16 with pgvector, then `pip install -r backend/re
 
 ```bash
 cd backend
-pytest -q                                   # 12 tests, offline
+pytest -q                                   # 14 tests, offline
 python -m evals.run_eval --runs 3           # writes evals/report.md
 ```
 
@@ -88,7 +88,7 @@ The evaluation ingests the three sample policy documents into a fresh tenant usi
 | Faithfulness | LLM judge: is every claim supported by the retrieved sources? |
 | Latency p50 / p95, cost per query | Operating cost of the answer plus the judge call |
 
-Baseline with the offline fake provider (hashed bag-of-words embeddings, extractive answers): hit rate@3 100%, hit rate@1 75%, MRR 0.85, expected fact in answer 67%, faithfulness 100%. Run it with real models to get production numbers, and compare prompt or model changes against this baseline. CI fails if hit rate drops below 70%.
+Baseline with the offline fake provider (hashed bag-of-words embeddings, extractive answers): hit rate@3 100%, hit rate@1 75%, MRR 0.88, expected fact in answer 67%, faithfulness 100%. Run it with real models to get production numbers, and compare prompt or model changes against this baseline. CI fails if hit rate drops below 70%.
 
 ## Design decisions
 
